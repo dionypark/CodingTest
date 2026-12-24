@@ -1,0 +1,48 @@
+name: Sync to team study
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-to-team
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: personal
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: roofeleven/Algorithms
+          token: ${{ secrets.TEAM_REPO_TOKEN }}
+          path: team
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install PyYAML==6.0.3
+      - name: Copy solutions
+        run: python personal/.github/scripts/sync_to_team.py personal team
+      - name: Commit and push
+        working-directory: team
+        run: |
+          [ -f .git/SYNC_MESSAGE ] || exit 0
+          git config user.name "${{ github.event.head_commit.author.name || github.actor }}"
+          git config user.email "${{ github.event.head_commit.author.email || format('{0}@users.noreply.github.com', github.actor) }}"
+          git add -A
+          git commit -F .git/SYNC_MESSAGE
+          for attempt in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 5
+          done
+          exit 1
